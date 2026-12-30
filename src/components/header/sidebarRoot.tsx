@@ -7,6 +7,7 @@ import {
   CollapseTrueIcon,
   CollapseFalseIcon,
   HomeIcon,
+  HistoryIcon,
   ReportIcon,
 } from "@/components";
 import { useSidebar } from "@/app/providers";
@@ -24,7 +25,13 @@ export const SidebarRoot = () => {
       label: "Reportes",
       href: "/reports",
       icon: ReportIcon,
-      visible: can("sales.reports", "read") && can("sales.reports", "download"),
+      visible: can("sales", "read"),
+    },
+    {
+      label: "Auditoría QR",
+      href: "/reports/qr-audit",
+      icon: HistoryIcon,
+      visible: can("sales", "read"),
     },
   ].filter((item) => item.visible !== false);
 
