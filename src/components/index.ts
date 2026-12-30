@@ -69,3 +69,4 @@ export { PaymentType } from "./paymentType";
 export { ButtonPrint } from "./buttonPrint";
 export { ButtonCancel } from "./buttonCancel";
 export { ViewerQr } from "./viewerQr";
+export { QrPaymentModal } from "./qrPaymentModal";
