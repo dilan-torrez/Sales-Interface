@@ -3,19 +3,19 @@
 import { createContext, useContext, ReactNode } from "react";
 
 import {
+  CurrencyType,
   Person,
-  Parameters,
   PaymentType,
-  FinancialEntities,
-  Groups,
+  Products,
+  UnitInstitution,
 } from "@/utils/interfaces";
 
 interface SalesContextProps {
   person: Person;
-  parameters: Parameters;
+  products: Products[];
   paymentTypes: PaymentType[];
-  financialEntities: FinancialEntities[];
-  groups: Groups[];
+  unitInstitutions: UnitInstitution[];
+  currencyTypes: CurrencyType[];
 }
 
 interface SalesProviderProps extends SalesContextProps {
@@ -28,20 +28,20 @@ SalesContext.displayName = "SalesContext";
 
 export function SalesProvider({
   person,
-  parameters,
+  products,
   paymentTypes,
-  financialEntities,
-  groups,
+  unitInstitutions,
+  currencyTypes,
   children,
 }: SalesProviderProps) {
   return (
     <SalesContext.Provider
       value={{
         person,
-        parameters,
+        products,
         paymentTypes,
-        financialEntities,
-        groups,
+        unitInstitutions,
+        currencyTypes,
       }}
     >
       {children}

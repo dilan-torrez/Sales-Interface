@@ -2,6 +2,7 @@ import clsx from "clsx";
 
 interface Props {
   title: string;
+  subtitle?: string;
   price: string | number;
   currencySymbol?: string;
   disabled?: boolean;
@@ -11,6 +12,7 @@ interface Props {
 
 export const ButtonCard = ({
   title,
+  subtitle,
   price,
   currencySymbol,
   disabled = false,
@@ -44,6 +46,11 @@ export const ButtonCard = ({
       onClick={onPress}
     >
       <h3 className="text-2xl">{title}</h3>
+      {subtitle && (
+        <p className="mt-1 text-xs font-medium uppercase tracking-wide text-default-500">
+          {subtitle}
+        </p>
+      )}
 
       <div className="mt-auto flex justify-end">
         <p className="text-3xl font-bold">

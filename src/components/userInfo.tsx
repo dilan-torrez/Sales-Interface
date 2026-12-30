@@ -83,9 +83,11 @@ export const UserInfo = ({
           <p className="text-default-600 text-small">{user?.identityCard}</p>
           <CopyButton text={user?.identityCard} />
         </div>
-        {isPolice && (
+        {user?.nup && (
           <div className="flex items-center gap-1 leading-none">
-            <p className="text-small font-semibold text-default-800">NUP.</p>
+            <p className="text-small font-semibold text-default-800">
+              {isPolice ? "NUP." : "NUP AFILIADO."}
+            </p>
             <p className="text-small text-default-600">{user?.nup}</p>
             <CopyButton text={user?.nup} />
           </div>
