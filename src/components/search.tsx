@@ -44,7 +44,13 @@ export function Search({ searchPerson }: Props) {
       description: "Buscar persona",
     });
 
-    router.push(`/${data.uuidColum}`);
+    const uuid = data?.uuidColumn ?? data?.uuidColum;
+    if (!uuid) {
+      toast.danger("No se encontró la persona");
+      return;
+    }
+
+    router.push(`/${uuid}`);
 
     return;
   };
@@ -53,7 +59,7 @@ export function Search({ searchPerson }: Props) {
     selectedTab === "affiliate" ? "Buscar por NUP" : "Buscar por C.I.";
 
   return (
-    <Form onSubmit={onSubmit}>
+    <Form id="global-search" onSubmit={onSubmit}>
       <div className="flex">
         <div className="rounded-l-3xl overflow-hidden border border-default-300 border-r-0">
           <Tabs className="w-full max-w-md" onSelectionChange={setSelectedTab}>
@@ -81,6 +87,7 @@ export function Search({ searchPerson }: Props) {
             <SearchField.Group className="h-full w-full rounded-l-none rounded-r-none">
               <SearchField.Input
                 className="w-40"
+                id="global-search-input"
                 name="text"
                 placeholder={placeholder}
                 onBlur={() => setIsFocused(false)}
