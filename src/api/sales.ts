@@ -1,379 +1,331 @@
 "use server";
 
-import { ResponseData } from "@/utils/interfaces";
+import {
+  Person,
+  ResponseData,
+} from "@/utils/interfaces";
 import { apiClient } from "@/utils/services/GatewayServerClient";
-import { getUserContext } from "@/api/auth/context";
 
-export const getForCreatingSale = async (
-  personUuid: string,
+function parsePayload(payload: any): ResponseData {
+  if (
+    payload &&
+    typeof payload === "object" &&
+    Object.prototype.hasOwnProperty.call(payload, "error")
+  ) {
+    return {
+      error: Boolean(payload.error),
+      message: payload.message ?? "Ocurrió un error",
+      data: payload.data,
+    };
+  }
+
+  return {
+    error: false,
+    message: "",
+    data: payload,
+  };
+}
+
+function errorResponse(message: string, data?: unknown): ResponseData {
+  return { error: true, message, data };
+}
+
+function mapPerson(uuid: string, payload: any): Person {
+  const source = payload?.data ?? payload;
+
+  const fullName =
+    source?.fullName ||
+    [source?.firstName, source?.secondName, source?.lastName, source?.mothersLastName]
+      .filter(Boolean)
+      .join(" ");
+
+  const nup = source?.nup ?? source?.nupNumber ?? undefined;
+  const rawPhone = source?.phoneNumber || source?.cellPhoneNumber || null;
+  const phoneNumber = rawPhone
+    ? String(rawPhone).split(",")[0].trim().slice(0, 30)
+    : null;
+
+  return {
+    id: String(source?.id ?? ""),
+    uuidColumn: uuid,
+    fullName,
+    identityCard: source?.identityCard ?? "",
+    nup: nup !== null && nup !== undefined ? String(nup) : undefined,
+    isPolice: Boolean(source?.features?.isPolice ?? source?.nup),
+    phoneNumber,
+    accountNumber: source?.accountNumber ?? null,
+  };
+}
+
+export const getPersonAffiliates = async (
+  personId: string | number,
 ): Promise<ResponseData> => {
   try {
-    const response = await apiClient.GET(`sales/${personUuid}/forCreatingSale`);
-    const data = await response.json();
-
-    if (!response.ok) {
-      return {
-        error: true,
-        message: "Ocurrió un error",
-        data: response.statusText,
-      };
-    }
-
+    const response = await apiClient.GET(
+      `sales/persons/${personId}/affiliates`,
+    );
+    const payload = await response.json();
     return {
-      error: data.error,
-      message: data.message,
-      data: data.data,
+      error: false,
+      message: "",
+      data: Array.isArray(payload) ? payload : payload?.data ?? [],
     };
   } catch (error: any) {
-    return {
-      error: true,
-      message: "Error al obtener datos de la persona: " + error.message,
-      data: error.message,
-    };
+    return errorResponse(
+      error?.message ?? "No se pudieron obtener los afiliados de la persona",
+      [],
+    );
   }
 };
 
-export const searchPerson = async (value: string, type: string) => {
+export const getPersonDetails = async (
+  uuid: string,
+): Promise<ResponseData> => {
   try {
-    const response = await apiClient.GET(`sales/search/${value}/${type}`);
+    const response = await apiClient.GET(`sales/persons/${uuid}/details`);
+    const payload = await response.json();
+    const parsed = parsePayload(payload);
 
-    const data = await response.json();
+    if (parsed.error) return parsed;
 
-    if (!response.ok) {
-      return {
-        error: true,
-        message: "Ocurrió un error al buscar a la persona",
-      };
+    const person = mapPerson(uuid, parsed.data);
+
+    if (!person.isPolice && !person.nup) {
+      const affiliateResult = await getPersonAffiliates(person.id);
+      const affiliates = Array.isArray(affiliateResult.data)
+        ? affiliateResult.data
+        : [];
+      const affiliate =
+        affiliates.find(
+          (item: any) => item?.state === true && item?.nup !== null && item?.nup !== undefined,
+        ) ??
+        affiliates.find(
+          (item: any) => item?.nup !== null && item?.nup !== undefined,
+        );
+
+      if (affiliate?.nup !== null && affiliate?.nup !== undefined) {
+        person.nup = String(affiliate.nup);
+      }
     }
 
     return {
-      error: data.error,
-      message: data.message,
-      data: data.data,
+      error: false,
+      message: parsed.message,
+      data: person,
     };
   } catch (error: any) {
-    return {
-      error: true,
-      message: "Error al buscar a la persona: " + error.message,
-    };
+    return errorResponse(
+      error?.message ?? "No se pudieron obtener los datos de la persona",
+    );
   }
 };
 
-export const getGroupProducts = async (
-  productIds: string,
+export const searchPerson = async (
+  value: string,
+  type: string,
 ): Promise<ResponseData> => {
   try {
-    const response = await apiClient.GET(`sales/groups/${productIds}/products`);
+    const response = await apiClient.GET(
+      `sales/persons/search/${encodeURIComponent(value)}/${encodeURIComponent(type)}`,
+    );
     const data = await response.json();
 
-    if (!response.ok) {
-      return {
-        error: true,
-        message: "Ocurrió un error",
-        data: response.statusText,
-      };
-    }
-
-    return {
-      error: data.error,
-      message: data.message,
-      data: data.data,
-    };
-  } catch (e: any) {
-    return {
-      error: true,
-      message: "Error al obtener datos de los grupos",
-      data: e.message,
-    };
+    return parsePayload(data);
+  } catch (error: any) {
+    return errorResponse(
+      error?.message ?? "Ocurrió un error al buscar a la persona",
+    );
   }
 };
 
-export const getGroupsSelected = async (
-  groupIds: string[],
-): Promise<ResponseData> => {
+export const getProducts = async (): Promise<ResponseData> => {
   try {
-    const response = await apiClient.GET(`sales/groups/${groupIds}`);
+    const response = await apiClient.GET("sales/products", { isValid: "true" });
     const data = await response.json();
 
-    if (!response.ok) {
-      return {
-        error: true,
-        message: "Ocurrió un error",
-        data: response.statusText,
-      };
-    }
-
-    return {
-      error: data.error,
-      message: data.message,
-      data: data.data,
-    };
-  } catch (e: any) {
-    return {
-      error: true,
-      message: "Error al obtener datos de los grupos",
-      data: e.message,
-    };
+    return parsePayload(data);
+  } catch (error: any) {
+    return errorResponse(
+      error?.message ?? "No se pudieron obtener los productos",
+      [],
+    );
   }
 };
 
 export const getPaymentTypes = async (): Promise<ResponseData> => {
   try {
-    const response = await apiClient.GET(`sales/paymentTypes`);
+    const response = await apiClient.GET("sales/paymentTypes");
     const data = await response.json();
 
-    if (!response.ok) {
-      return {
-        error: true,
-        message: "Ocurrió un error",
-        data: response.statusText,
-      };
-    }
+    return parsePayload(data);
+  } catch (error: any) {
+    return errorResponse(
+      error?.message ?? "No se pudieron obtener los tipos de pago",
+      [],
+    );
+  }
+};
 
-    return {
-      error: data.error,
-      message: data.message,
-      data: data.data,
-    };
-  } catch (e: any) {
-    return {
-      error: true,
-      message: "Error al obtener datos de los grupos",
-      data: e.message,
-    };
+export const getUnitInstitutions = async (): Promise<ResponseData> => {
+  try {
+    const response = await apiClient.GET("sales/unitInstitutions");
+    const data = await response.json();
+
+    return parsePayload(data);
+  } catch (error: any) {
+    return errorResponse(
+      error?.message ?? "No se pudieron obtener las unidades institucionales",
+      [],
+    );
+  }
+};
+
+export const getCurrencyTypes = async (): Promise<ResponseData> => {
+  try {
+    const response = await apiClient.GET("sales/currencyTypes");
+    const data = await response.json();
+
+    return parsePayload(data);
+  } catch (error: any) {
+    return errorResponse(
+      error?.message ?? "No se pudieron obtener las monedas",
+      [],
+    );
   }
 };
 
 export const postCreateSale = async (body: any): Promise<ResponseData> => {
   try {
-    const context = await getUserContext();
-    const receptionist =
-      context.identity.preferredUsername ?? context.identity.sub;
-    const response = await apiClient.POST(`sales/createSale`, {
-      ...body,
-      receptionist,
-    });
+    const response = await apiClient.POST("sales/sales", body);
     const data = await response.json();
 
-    if (!response.ok) {
-      return {
-        message: "Ocurrió un error",
-        error: true,
-        data: response.statusText,
-      };
-    }
-
-    return {
-      error: data.error,
-      message: data.message,
-      data: data.data,
-    };
-  } catch (e: any) {
-    return {
-      error: true,
-      message: "Error al crear la venta",
-      data: e.message,
-    };
+    return parsePayload(data);
+  } catch (error: any) {
+    return errorResponse(error?.message ?? "No se pudo registrar la venta");
   }
 };
 
-export const postGenerateQr = async (body: any): Promise<ResponseData> => {
-  try {
-    const context = await getUserContext();
-    const receptionist =
-      context.identity.preferredUsername ?? context.identity.sub;
-    const response = await apiClient.POST(`sales/generateQr`, {
-      ...body,
-      receptionist,
-    });
-    const data = await response.json();
-
-    if (!response.ok) {
-      return {
-        error: true,
-        message: "Ocurrió un error",
-        data: response.statusText,
-      };
-    }
-
-    return {
-      error: data.error,
-      message: data.message,
-      data: data.data,
-    };
-  } catch (e: any) {
-    return {
-      error: true,
-      message: "Error al crear la venta",
-      data: e.message,
-    };
-  }
-};
-
-export const getSalesRecords = async (
-  personId: string,
+export const postCreateVoucher = async (
+  saleId: string | number,
 ): Promise<ResponseData> => {
   try {
-    const response = await apiClient.GET(`sales/records/${personId}`);
+    const response = await apiClient.POST("sales/vouchers", {
+      saleId: Number(saleId),
+    });
     const data = await response.json();
 
-    if (!response.ok) {
-      return {
-        error: true,
-        message: "Ocurrió un error al obtener el historial de modificaciones",
-        data: response.statusText,
-      };
-    }
-
-    return {
-      error: data.error,
-      message: data.message,
-      data: data.data,
-    };
-  } catch (e: any) {
-    return {
-      error: true,
-      message: "Error al obtener historial de modificaciones",
-      data: e.message,
-    };
+    return parsePayload(data);
+  } catch (error: any) {
+    return errorResponse(error?.message ?? "No se pudo emitir el voucher");
   }
 };
 
 export const getPersonSales = async (
-  personId: string,
+  personId: string | number,
 ): Promise<ResponseData> => {
   try {
-    const response = await apiClient.GET(`sales/${personId}/sales`);
+    const response = await apiClient.GET("sales/sales", { personId });
     const data = await response.json();
 
-    if (!response.ok) {
-      return {
-        error: true,
-        message: "Ocurrió un error al realizar la petición",
-        data: response.statusText,
-      };
-    }
-
-    return {
-      error: data.error,
-      message: data.message,
-      data: data.data,
-    };
-  } catch (e: any) {
-    return {
-      error: true,
-      message: "Error al obtener datos de los grupos",
-      data: e.message,
-    };
-  }
-};
-
-export const getQrPending = async (personId: string): Promise<ResponseData> => {
-  try {
-    const response = await apiClient.GET(`sales/${personId}/qrPending`);
-    const data = await response.json();
-
-    if (!response.ok) {
-      return {
-        error: true,
-        message: "Ocurrió un error",
-        data: response.statusText,
-      };
-    }
-
-    return {
-      error: data.error,
-      message: data.message,
-      data: data.data,
-    };
-  } catch (e: any) {
-    return {
-      error: true,
-      message: "Error al obtener datos de los grupos",
-      data: e.message,
-    };
-  }
-};
-
-export const getQrImage = async (qrId: string): Promise<ResponseData> => {
-  try {
-    const response = await apiClient.GET(`sales/${qrId}/qrImage`);
-    const data = await response.json();
-
-    if (!response.ok) {
-      return {
-        error: true,
-        message: "Ocurrió un error",
-        data: response.statusText,
-      };
-    }
-
-    return {
-      error: data.error,
-      message: data.message,
-      data: data.data,
-    };
-  } catch (e: any) {
-    return {
-      error: true,
-      message: "Error al obtener la imagen del qr",
-      data: e.message,
-    };
-  }
-};
-
-export const getVoucherPdf = async (saleId: string): Promise<ResponseData> => {
-  try {
-    const response = await apiClient.GET(
-      `sales/voucherPdf/${saleId}?template=reciboFormal`,
+    return parsePayload(data);
+  } catch (error: any) {
+    return errorResponse(
+      error?.message ?? "No se pudieron obtener las ventas de la persona",
+      [],
     );
-
-    if (!response.ok) {
-      return {
-        error: true,
-        message: "Ocurrió un error",
-        data: response.statusText,
-      };
-    }
-
-    return {
-      error: false,
-      message: "Voucher generado con éxito",
-      data: response,
-    };
-  } catch (e: any) {
-    return {
-      error: true,
-      message: "Error al obtener pdf de la venta",
-      data: e.message,
-    };
   }
 };
 
-export const cancelSale = async (saleId: string): Promise<ResponseData> => {
+export const getSalesWithCorrelatives = async (): Promise<ResponseData> => {
   try {
-    const response = await apiClient.GET(`sales/cancel/${saleId}`);
-
+    const response = await apiClient.GET("sales/reports/salesWithCorrelatives");
     const data = await response.json();
 
-    if (!response.ok) {
-      return {
-        error: true,
-        message: "Ocurrió un error",
-        data: response.statusText,
-      };
-    }
+    return parsePayload(data);
+  } catch (error: any) {
+    return errorResponse(
+      error?.message ?? "No se pudo obtener el detalle de las ventas",
+      [],
+    );
+  }
+};
 
-    return {
-      error: data.error,
-      message: data.message,
-      data: data.data,
-    };
-  } catch (e: any) {
-    return {
-      error: true,
-      message: "Error al anular la venta",
-      data: e.message,
-    };
+export const getProductSalesReport = async (): Promise<ResponseData> => {
+  try {
+    const response = await apiClient.GET("sales/reports/byUnitProduct");
+    const data = await response.json();
+
+    return parsePayload(data);
+  } catch (error: any) {
+    return errorResponse(
+      error?.message ?? "No se pudo obtener el reporte de productos",
+      [],
+    );
+  }
+};
+
+export const postGenerateQr = async (
+  saleId: string | number,
+): Promise<ResponseData> => {
+  try {
+    const response = await apiClient.POST("sales/qr/generate", {
+      saleId: Number(saleId),
+    });
+    const data = await response.json();
+
+    return parsePayload(data);
+  } catch (error: any) {
+    return errorResponse(error?.message ?? "No se pudo generar el QR");
+  }
+};
+
+export const getQrStatus = async (filters: {
+  saleId?: string | number;
+  qrId?: string;
+}): Promise<ResponseData> => {
+  try {
+    const params: Record<string, string | number> = {};
+    if (filters.saleId !== undefined) params.saleId = filters.saleId;
+    if (filters.qrId) params.qrId = filters.qrId;
+    const response = await apiClient.GET("sales/qr/status", params);
+    const data = await response.json();
+
+    return parsePayload(data);
+  } catch (error: any) {
+    return errorResponse(error?.message ?? "No se pudo consultar el QR");
+  }
+};
+
+export const getPendingQr = async (
+  personId: string | number,
+): Promise<ResponseData> => {
+  try {
+    const response = await apiClient.GET("sales/qr/pending", { personId });
+    const data = await response.json();
+
+    return parsePayload(data);
+  } catch (error: any) {
+    return errorResponse(error?.message ?? "No se pudieron obtener los QR pendientes", []);
+  }
+};
+
+export const getQrAudit = async (filters: {
+  saleId?: string | number;
+  qrId?: string;
+  eventType?: string;
+  limit?: number;
+} = {}): Promise<ResponseData> => {
+  try {
+    const params: Record<string, string | number> = {};
+    if (filters.saleId !== undefined) params.saleId = filters.saleId;
+    if (filters.qrId) params.qrId = filters.qrId;
+    if (filters.eventType) params.eventType = filters.eventType;
+    if (filters.limit !== undefined) params.limit = filters.limit;
+    const response = await apiClient.GET("sales/qrAudit", params);
+    const data = await response.json();
+
+    return parsePayload(data);
+  } catch (error: any) {
+    return errorResponse(error?.message ?? "No se pudo obtener la auditoría QR", []);
   }
 };
