@@ -9,7 +9,6 @@ export const BreadcrumbsState = () => {
   const getLabelFromSegment = (segment: string): string => {
     if (/^[0-9a-fA-F-]{36}$/.test(segment)) return "Crear venta";
     if (/^sales$/.test(segment)) return "Historial de Ventas";
-    if (/^pending$/.test(segment)) return "QR Pendientes";
 
     return segment.replace(/-/g, " ").replace(/\b\w/g, (l) => l.toUpperCase());
   };

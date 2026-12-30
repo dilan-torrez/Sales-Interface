@@ -1,248 +1,352 @@
 "use client";
 
-import type { Key } from "@heroui/react";
+import { useEffect, useMemo, useState } from "react";
+import { Button, Card, Input, toast } from "@heroui/react";
 
-import {
-  Button,
-  Input,
-  Label,
-  Card,
-  Surface,
-  toast,
-  ListBox,
-  Select,
-  Checkbox,
-  CheckboxGroup,
-  Tabs,
-} from "@heroui/react";
-import { useState } from "react";
-import { useEffect } from "react";
-
-import { PdfIcon, ExcelIcon } from "@/components";
+import { getProductSalesReport, getSalesWithCorrelatives } from "@/api";
+import { ExcelIcon } from "@/components";
+import { ProductSalesReport, SaleDetail } from "@/utils/interfaces";
 import { usePermissions } from "@/utils/context/PermissionContext";
-import { useReports } from "@/context";
-import { getGroupsSelected } from "@/api";
-import { Products } from "@/utils/interfaces";
 
-const listClassName = [
-  "rounded-xl border border-accent/10 bg-accent-soft/30 p-1",
-  "**:data-[slot=tabs-tab]:rounded-lg",
-  "**:data-[slot=tabs-tab]:bg-transparent",
-  "**:data-[slot=tabs-tab]:text-muted",
-  "**:data-[slot=tabs-tab]:opacity-100",
-  "**:data-[slot=tabs-tab]:transition-colors",
-  "**:data-[slot=tabs-tab]:data-[hovered=true]:not-data-[selected=true]:bg-accent-soft",
-  "**:data-[slot=tabs-tab]:data-[hovered=true]:not-data-[selected=true]:text-accent-soft-foreground",
-  "**:data-[slot=tabs-tab]:data-[pressed=true]:not-data-[selected=true]:bg-accent-soft-hover",
-  "**:data-[slot=tabs-tab]:data-[focus-visible=true]:ring-2",
-  "**:data-[slot=tabs-tab]:data-[focus-visible=true]:ring-accent/15",
-  "**:data-[slot=tabs-tab]:data-[selected=true]:font-medium",
-  "**:data-[slot=tabs-tab]:data-[selected=true]:text-accent-foreground",
-  "**:data-[slot=tabs-tab]:shadow-none",
-  "**:data-[slot=tabs-indicator]:rounded-lg",
-  "**:data-[slot=tabs-indicator]:bg-accent",
-  "**:data-[slot=tabs-indicator]:shadow-none",
-].join(" ");
+function csvCell(value: unknown) {
+  return `"${String(value ?? "").replaceAll('"', '""')}"`;
+}
 
-export default function Persons() {
+function downloadCsv(filename: string, content: string) {
+  const blob = new Blob(["\uFEFF" + content], {
+    type: "text/csv;charset=utf-8;",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export default function Page() {
   const { can } = usePermissions();
-  const dateNow = new Date().toISOString().split("T")[0];
+  const [productReport, setProductReport] = useState<ProductSalesReport[]>([]);
+  const [saleDetails, setSaleDetails] = useState<SaleDetail[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState("");
 
-  const [dateFrom, setDateFrom] = useState(dateNow);
-  const [dateTo, setDateTo] = useState(dateNow);
-  const [, setLoading] = useState(false);
-  const { groups } = useReports();
-  const [selected, setSelected] = useState<Key[]>([]);
-  const [allProducts, setAllProducts] = useState<Products[]>([]);
-  const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
-  const [format, setFormat] = useState<"pdf" | "csv">("pdf");
-
-  const downloadReportAllSales = async () => {
-    if (!can("sales.reports", "download")) {
-      toast.danger("No tiene permiso para descargar reportes");
-      return;
-    }
+  const loadData = async () => {
     try {
       setLoading(true);
+      const [productResult, detailResult] = await Promise.all([
+        getProductSalesReport(),
+        getSalesWithCorrelatives(),
+      ]);
 
-      const api = `/api/sales/report?dateFrom=${dateFrom}&dateTo=${dateTo}&productIds=${selectedProducts.join(",")}&format=${format}`;
-
-      const response = await fetch(api, { cache: "no-store" });
-
-      if (!response.ok) {
-        toast.danger("No se pudo generar el reporte");
-
-        return;
+      if (productResult.error) {
+        toast.danger(
+          productResult.message || "No se pudo obtener el reporte por unidad",
+        );
+      }
+      if (detailResult.error) {
+        toast.danger(
+          detailResult.message || "No se pudo obtener el detalle de ventas",
+        );
       }
 
-      const blob = await response.blob();
-      const contentDisposition = response.headers.get("Content-Disposition");
-      const filename =
-        contentDisposition?.match(/filename="?([^"]+)"?/i)?.[1] ?? "ventas";
-
-      const url = URL.createObjectURL(blob);
-
-      const link = document.createElement("a");
-
-      link.href = url;
-      link.download = filename;
-
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-
-      URL.revokeObjectURL(url);
-    } catch {
-      toast.danger("No se pudo descargar el reporte");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const getGroupsCheck = async (keys: Key[]) => {
-    try {
-      setLoading(true);
-      setSelected(keys);
-
-      if (keys.length === 0) {
-        setAllProducts([]);
-        setSelectedProducts([]);
-
-        return;
-      }
-
-      const selectedIds = keys.map(String);
-
-      const { error, message, data } = await getGroupsSelected(selectedIds);
-
-      if (error) {
-        toast.danger(message || "Ocurrió un error al obtener los productos");
-
-        return;
-      }
-
-      setAllProducts(data);
-
-      setSelectedProducts(data.map((product: any) => String(product.id)));
+      setProductReport(productResult.data ?? []);
+      setSaleDetails(detailResult.data ?? []);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (groups.length === 0) return;
+    void loadData();
+  }, []);
 
-    const allGroupIds = groups.map((group) => group.id);
+  const normalizedSearch = search.trim().toLowerCase();
 
-    getGroupsCheck(allGroupIds);
-  }, [groups]);
+  const visibleProductReport = useMemo(() => {
+    if (!normalizedSearch) return productReport;
+
+    return productReport.filter((row) =>
+      [
+        row.unit_institution_name,
+        row.product_code,
+        row.product_name,
+        row.currency_shortname,
+        row.gestion,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(normalizedSearch),
+    );
+  }, [normalizedSearch, productReport]);
+
+  const visibleSaleDetails = useMemo(() => {
+    if (!normalizedSearch) return saleDetails;
+
+    return saleDetails.filter((row) =>
+      [
+        row.sale_id,
+        row.person_nup,
+        row.person_identity_card,
+        row.person_full_name,
+        row.client_name,
+        row.client_identity_card,
+        row.product_code,
+        row.product_name,
+        row.unit_institution_name,
+        row.voucher_code,
+        row.state,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(normalizedSearch),
+    );
+  }, [normalizedSearch, saleDetails]);
+
+  const summary = useMemo(() => {
+    const paidSales = productReport.reduce(
+      (sum, row) => sum + Number(row.sales_count ?? 0),
+      0,
+    );
+    const totalAmount = productReport.reduce(
+      (sum, row) => sum + Number(row.total_amount ?? 0),
+      0,
+    );
+    const vouchers = saleDetails.filter((row) => row.voucher_code).length;
+    const pending = saleDetails.filter((row) => row.state === "PENDIENTE").length;
+
+    return { paidSales, totalAmount, vouchers, pending };
+  }, [productReport, saleDetails]);
+
+  const exportSalesCsv = () => {
+    if (!can("sales", "read")) {
+      toast.danger("No tiene permiso para exportar reportes");
+      return;
+    }
+
+    const headers = [
+      "ID venta",
+      "Estado",
+      "Gestion",
+      "NUP afiliado",
+      "CI afiliado/relacionado",
+      "Nombre afiliado/relacionado",
+      "Pagador",
+      "CI pagador",
+      "Producto",
+      "Unidad",
+      "Codigo voucher",
+      "Monto",
+    ];
+
+    const rows = visibleSaleDetails.map((row) => [
+      row.sale_id,
+      row.state,
+      row.gestion,
+      row.person_nup,
+      row.person_identity_card,
+      row.person_full_name,
+      row.client_name,
+      row.client_identity_card,
+      `${row.product_code} - ${row.product_name}`,
+      row.unit_institution_name,
+      row.voucher_code,
+      row.voucher_amount ?? row.product_price,
+    ]);
+
+    const content = [headers, ...rows]
+      .map((row) => row.map(csvCell).join(","))
+      .join("\n");
+
+    downloadCsv("ventas.csv", content);
+  };
 
   return (
-    <>
-      <div className="flex-1 min-w-62.5 max-w-75 2xl:max-w-100 h-full">
-        <Card className="relative flex flex-col border-2 h-full w-full min-h-0 gap-2">
-          <Surface className="flex w-full items-center justify-center rounded-xl bg-surface">
-            <Label className="w-1/4">Desde</Label>
-            <Input
-              className="w-3/4"
-              defaultValue={dateFrom}
-              type="date"
-              variant="secondary"
-              onChange={(e) => setDateFrom(e.target.value)}
-            />
-          </Surface>
-          <Surface className="flex w-full items-center justify-center rounded-xl bg-surface">
-            <Label className="w-1/4">Hasta</Label>
-            <Input
-              className="w-3/4"
-              defaultValue={dateTo}
-              type="date"
-              variant="secondary"
-              onChange={(e) => setDateTo(e.target.value)}
-            />
-          </Surface>
-
-          <Select
-            className="w-full"
-            placeholder="Seleccione el filtro de los rubros"
-            selectionMode="multiple"
-            value={selected}
-            onChange={(keys) => getGroupsCheck(keys)}
-          >
-            <Label>Grupos (selección multiple)</Label>
-            <Select.Trigger>
-              <Select.Value />
-              <Select.Indicator />
-            </Select.Trigger>
-            <Select.Popover>
-              <ListBox selectionMode="multiple">
-                {groups.map((group) => (
-                  <ListBox.Item
-                    key={group.id}
-                    id={group.id}
-                    textValue={group.name}
-                  >
-                    {group.name}
-                    <ListBox.ItemIndicator />
-                  </ListBox.Item>
-                ))}
-              </ListBox>
-            </Select.Popover>
-          </Select>
-          <CheckboxGroup
-            name="interests"
-            value={selectedProducts}
-            onChange={setSelectedProducts}
-          >
-            <Label>Seleccione los productos</Label>
-            {allProducts.map((product) => (
-              <Checkbox key={product.id} value={String(product.id)}>
-                <Checkbox.Content>
-                  <Checkbox.Control>
-                    <Checkbox.Indicator />
-                  </Checkbox.Control>
-                  {product.name}
-                </Checkbox.Content>
-              </Checkbox>
-            ))}
-          </CheckboxGroup>
-          <Tabs
-            className="w-full max-w-sm"
-            onSelectionChange={(key) => setFormat(key as "pdf" | "csv")}
-          >
-            <Tabs.ListContainer className="rounded-none bg-transparent">
-              <Tabs.List aria-label="Billing cycle" className={listClassName}>
-                <Tabs.Tab id="pdf">
-                  PDF
-                  <PdfIcon />
-                  <Tabs.Indicator />
-                </Tabs.Tab>
-                <Tabs.Tab id="csv">
-                  CSV
-                  <ExcelIcon />
-                  <Tabs.Indicator />
-                </Tabs.Tab>
-              </Tabs.List>
-            </Tabs.ListContainer>
-          </Tabs>
-        </Card>
-      </div>
-      <Card className="card-no-outline flex-1 border-2 p-3 min-w-162.5 h-full">
-        <div className="flex w-full flex-col gap-1 overflow-y-auto overflow-x-hidden">
+    <div className="flex h-full w-full flex-col gap-2 overflow-y-auto">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">Reportes de ventas</h1>
+          <p className="text-sm text-default-500">
+            Resumen de folders vendidos por unidad y detalle de correlativos.
+          </p>
+        </div>
+        <div className="flex w-full gap-2 sm:w-auto">
+          <Input
+            aria-label="Buscar en reportes"
+            className="sm:w-64"
+            placeholder="Buscar venta, afiliado, pagador, CI, NUP..."
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
           <Button
-            className="bg-emerald-100 border-2 hover:bg-emerald-200"
-            isDisabled={
-              selectedProducts.length === 0 || !can("sales.reports", "download")
-            }
+            isDisabled={loading || visibleSaleDetails.length === 0}
             variant="secondary"
-            onPress={() => {
-              downloadReportAllSales();
-            }}
+            onClick={exportSalesCsv}
           >
-            REPORTE DE VENTAS
+            <ExcelIcon />
+            Exportar CSV
           </Button>
         </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <Card className="border border-default-200">
+          <Card.Content className="flex flex-col gap-1">
+            <span className="text-xs text-default-500">Ventas pagadas</span>
+            <span className="text-2xl font-bold">{summary.paidSales}</span>
+          </Card.Content>
+        </Card>
+        <Card className="border border-default-200">
+          <Card.Content className="flex flex-col gap-1">
+            <span className="text-xs text-default-500">Monto recaudado</span>
+            <span className="text-2xl font-bold">
+              Bs {summary.totalAmount.toFixed(2)}
+            </span>
+          </Card.Content>
+        </Card>
+        <Card className="border border-default-200">
+          <Card.Content className="flex flex-col gap-1">
+            <span className="text-xs text-default-500">Vouchers emitidos</span>
+            <span className="text-2xl font-bold">{summary.vouchers}</span>
+          </Card.Content>
+        </Card>
+        <Card className="border border-default-200">
+          <Card.Content className="flex flex-col gap-1">
+            <span className="text-xs text-default-500">Ventas pendientes</span>
+            <span className="text-2xl font-bold text-yellow-700">
+              {summary.pending}
+            </span>
+          </Card.Content>
+        </Card>
+      </div>
+
+      <Card className="border-2">
+        <Card.Header>
+          <Card.Title>Ventas por unidad y producto</Card.Title>
+          <Card.Description>
+            Solo ventas pagadas, agrupadas por gestión y unidad.
+          </Card.Description>
+        </Card.Header>
+        <Card.Content className="overflow-x-auto">
+          <table className="w-full min-w-[900px] text-left text-sm">
+            <thead className="border-b border-default-200 text-xs uppercase text-default-500">
+              <tr>
+                <th className="px-2 py-2">Gestión</th>
+                <th className="px-2 py-2">Unidad</th>
+                <th className="px-2 py-2">Producto</th>
+                <th className="px-2 py-2">Código</th>
+                <th className="px-2 py-2 text-right">Cantidad</th>
+                <th className="px-2 py-2 text-right">Monto</th>
+                <th className="px-2 py-2 text-right">Último correlativo</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleProductReport.length === 0 ? (
+                <tr>
+                  <td className="px-2 py-6 text-center text-default-500" colSpan={7}>
+                    No existen datos para mostrar.
+                  </td>
+                </tr>
+              ) : (
+                visibleProductReport.map((row) => (
+                  <tr
+                    key={`${row.gestion}-${row.unit_institution_id}-${row.product_code}-${row.currency_shortname}`}
+                    className="border-b border-default-100"
+                  >
+                    <td className="px-2 py-2">{row.gestion}</td>
+                    <td className="px-2 py-2">{row.unit_institution_name}</td>
+                    <td className="px-2 py-2">{row.product_name}</td>
+                    <td className="px-2 py-2">{row.product_code}</td>
+                    <td className="px-2 py-2 text-right">{row.sales_count}</td>
+                    <td className="px-2 py-2 text-right">
+                      {row.currency_shortname} {Number(row.total_amount).toFixed(2)}
+                    </td>
+                    <td className="px-2 py-2 text-right">
+                      {row.last_product_correlative ?? "—"}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </Card.Content>
       </Card>
-    </>
+
+      <Card className="border-2">
+        <Card.Header>
+          <Card.Title>Detalle de ventas y vouchers</Card.Title>
+          <Card.Description>
+            Incluye ventas pendientes y expiradas; los correlativos se asignan al pagar.
+          </Card.Description>
+        </Card.Header>
+        <Card.Content className="overflow-x-auto">
+          <table className="w-full min-w-[1100px] text-left text-sm">
+            <thead className="border-b border-default-200 text-xs uppercase text-default-500">
+              <tr>
+                <th className="px-2 py-2">Venta</th>
+                <th className="px-2 py-2">Estado</th>
+                <th className="px-2 py-2">Gestión</th>
+                <th className="px-2 py-2">Afiliado / relacionado</th>
+                <th className="px-2 py-2">Pagador</th>
+                <th className="px-2 py-2">Producto</th>
+                <th className="px-2 py-2">Unidad</th>
+                <th className="px-2 py-2">Voucher</th>
+                <th className="px-2 py-2 text-right">Monto</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleSaleDetails.length === 0 ? (
+                <tr>
+                  <td className="px-2 py-6 text-center text-default-500" colSpan={9}>
+                    No existen datos para mostrar.
+                  </td>
+                </tr>
+              ) : (
+                visibleSaleDetails.map((row) => (
+                  <tr
+                    key={String(row.sale_id)}
+                    className="border-b border-default-100"
+                  >
+                    <td className="px-2 py-2 font-semibold">{row.sale_id}</td>
+                    <td className="px-2 py-2">{row.state}</td>
+                    <td className="px-2 py-2">{row.gestion}</td>
+                    <td className="px-2 py-2">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-semibold">
+                          NUP: {row.person_nup ?? "—"}
+                        </span>
+                        <span>CI: {row.person_identity_card ?? "—"}</span>
+                        <span>{row.person_full_name ?? "—"}</span>
+                      </div>
+                    </td>
+                    <td className="px-2 py-2">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-semibold">
+                          {row.client_name ?? "—"}
+                        </span>
+                        <span className="text-xs">
+                          CI: {row.client_identity_card ?? "—"}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-2 py-2">
+                      {row.product_code} · {row.product_name}
+                    </td>
+                    <td className="px-2 py-2">{row.unit_institution_name}</td>
+                    <td className="px-2 py-2">{row.voucher_code ?? "—"}</td>
+                    <td className="px-2 py-2 text-right">
+                      Bs {Number(row.voucher_amount ?? row.product_price).toFixed(2)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </Card.Content>
+      </Card>
+    </div>
   );
 }
